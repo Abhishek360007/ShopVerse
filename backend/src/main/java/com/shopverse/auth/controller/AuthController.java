@@ -15,6 +15,7 @@ import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.userdetails.UserDetailsService;
+import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.Map;
@@ -76,10 +77,18 @@ public class AuthController {
         String userName = map.get("userName");
         String code = map.get("code");
 
-        User user= (User) userDetailsService.loadUserByUsername(userName);
-        if(null != user && user.getVerificationCode().equals(code)){
-            registrationService.verifyUser(userName);
-            return new ResponseEntity<>(HttpStatus.OK);
+        if (userName == null || code == null) {
+            return new ResponseEntity<>(HttpStatus.BAD_REQUEST);
+        }
+
+        try {
+            User user = (User) userDetailsService.loadUserByUsername(userName);
+            if (code.equals(user.getVerificationCode())) {
+                registrationService.verifyUser(userName);
+                return new ResponseEntity<>(HttpStatus.OK);
+            }
+        } catch (UsernameNotFoundException e) {
+            return new ResponseEntity<>(HttpStatus.BAD_REQUEST);
         }
         return new ResponseEntity<>(HttpStatus.BAD_REQUEST);
     }

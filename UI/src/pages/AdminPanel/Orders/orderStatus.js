@@ -24,7 +24,7 @@ const STATUS_COLORS = {
 export const statusChoices = Object.entries(STATUS_LABELS).map(([id, name]) => ({ id, name }));
 
 export const paymentLabel = (record) => {
-  const method = record?.paymentMethod === 'COD' ? 'Cash on delivery' : 'Card';
+  const method = { COD: 'Cash on delivery', RAZORPAY: 'Razorpay (test)' }[record?.paymentMethod] || 'Card';
   const status = record?.paymentStatus === 'COMPLETED' ? 'paid' : record?.paymentStatus === 'FAILED' ? 'failed' : 'unpaid';
   return `${method} · ${status}`;
 };

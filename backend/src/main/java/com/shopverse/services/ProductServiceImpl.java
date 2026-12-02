@@ -7,7 +7,6 @@ import com.shopverse.exceptions.ResourceNotFoundEx;
 import com.shopverse.mapper.ProductMapper;
 import com.shopverse.repositories.ProductRepository;
 import com.shopverse.specification.ProductSpecification;
-import org.apache.coyote.BadRequestException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
@@ -92,8 +91,8 @@ public class ProductServiceImpl implements ProductService{
     }
 
     @Override
-    public Product fetchProductById(UUID id) throws Exception {
-        return productRepository.findById(id).orElseThrow(BadRequestException::new);
+    public Product fetchProductById(UUID id) {
+        return productRepository.findById(id).orElseThrow(() -> new ResourceNotFoundEx("Product not found"));
     }
 
 

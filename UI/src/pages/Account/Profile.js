@@ -8,12 +8,16 @@ import { deleteAddressAPI } from "../../api/userInfo";
 const Profile = () => {
   const userInfo = useSelector(selectUserInfo);
   const [adding, setAdding] = useState(false);
+  const [addressError, setAddressError] = useState("");
   const dispatch = useDispatch();
 
   const onDeleteAddress = (id) => {
+    setAddressError("");
     dispatch(setLoading(true));
     deleteAddressAPI(id).then(() => dispatch(removeAddress(id)))
-      .catch(() => {})
+      .catch((error) => setAddressError(error.response?.status === 409
+        ? "This address is linked to an order and can't be removed."
+        : "Could not remove the address. Please try again."))
       .finally(() => dispatch(setLoading(false)));
   };
 
@@ -40,6 +44,7 @@ const Profile = () => {
         {!adding && <button type="button" onClick={() => setAdding(true)} className="text-sm font-semibold text-brand-pink hover:underline">+ Add new</button>}
       </div>
 
+      {addressError && <p role="alert" className="mt-2 text-sm text-red-400">{addressError}</p>}
       {adding ? (
         <div className="mt-4"><AddAddress onCancel={() => setAdding(false)} /></div>
       ) : userInfo?.addressList?.length ? (

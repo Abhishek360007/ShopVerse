@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { useDispatch, useSelector } from 'react-redux';
-import { Navigate, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { selectCartItems } from '../../store/features/cart';
 import { fetchUserDetails } from '../../api/userInfo';
 import { placeOrderAPI } from '../../api/order';
+import { confirmRazorpayPayment, loadRazorpay, razorpayAvailable } from '../../api/razorpay';
 import { setLoading } from '../../store/features/common';
 import { loadUserInfo, selectUserInfo } from '../../store/features/user';
 import { clearCart } from '../../store/actions/cartAction';
@@ -21,6 +22,11 @@ const Checkout = () => {
   const [addingAddress, setAddingAddress] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState(stripeEnabled ? 'CARD' : 'COD');
   const [error, setError] = useState('');
+  const [razorpayEnabled, setRazorpayEnabled] = useState(false);
+  const [razorpayBusy, setRazorpayBusy] = useState(false);
+  const [retryVerification, setRetryVerification] = useState(false);
+  const razorpayInProgress = useRef(false);
+  const razorpayAttempt = useRef(null);
   const orderPlaced = useRef(false);
   const total = cartTotal(cartItems);
   const addresses = useMemo(() => userInfo?.addressList ?? [], [userInfo?.addressList]);
@@ -31,6 +37,12 @@ const Checkout = () => {
       .catch(() => setError('We could not load your account. Please sign in again.'))
       .finally(() => dispatch(setLoading(false)));
   }, [dispatch]);
+
+  useEffect(() => {
+    let active = true;
+    razorpayAvailable().then(enabled => { if (active) setRazorpayEnabled(enabled); }).catch(() => {});
+    return () => { active = false; };
+  }, []);
 
   // Pick the first saved address by default
   useEffect(() => {
@@ -54,6 +66,59 @@ const Checkout = () => {
       .finally(() => dispatch(setLoading(false)));
   };
 
+  const finishRazorpayAttempt = () => {
+    razorpayInProgress.current = false;
+    setRazorpayBusy(false);
+  };
+
+  const payWithRazorpay = async () => {
+    if (razorpayInProgress.current || orderPlaced.current) return;
+    razorpayInProgress.current = true;
+    setRazorpayBusy(true);
+    setError('');
+
+    const confirm = async (attempt) => {
+      try {
+        await confirmRazorpayPayment(attempt.orderId, attempt.payment);
+        orderPlaced.current = true;
+        navigate(`/orderConfirmed?orderId=${attempt.orderId}&method=razorpay`, { replace: true });
+        dispatch(clearCart());
+      } catch (failure) {
+        setRetryVerification(true);
+        setError(failure.message);
+      } finally {
+        finishRazorpayAttempt();
+      }
+    };
+
+    try {
+      if (razorpayAttempt.current?.payment) {
+        await confirm(razorpayAttempt.current);
+        return;
+      }
+      const Razorpay = await loadRazorpay();
+      if (!razorpayAttempt.current) {
+        razorpayAttempt.current = await placeOrderAPI(createOrderRequest(cartItems, userInfo?.id, addressId, 'RAZORPAY'));
+      }
+      const attempt = razorpayAttempt.current;
+      const checkout = new Razorpay({
+        ...attempt.credentials,
+        amount: Number(attempt.credentials.amount),
+        name: 'ShopVerse',
+        description: 'Test payment',
+        handler: (payment) => {
+          attempt.payment = payment;
+          void confirm(attempt);
+        },
+        modal: { ondismiss: () => { if (!attempt.payment) finishRazorpayAttempt(); } },
+      });
+      checkout.open();
+    } catch (failure) {
+      setError(failure.message);
+      finishRazorpayAttempt();
+    }
+  };
+
   return (
     <div className="shell py-8">
       <h1 className="text-3xl font-extrabold tracking-tight">Checkout</h1>
@@ -65,7 +130,7 @@ const Checkout = () => {
             <div className="flex items-center justify-between">
               <h2 className="text-lg font-extrabold">1. Delivery address</h2>
               {addresses.length > 0 && !addingAddress && (
-                <button type="button" onClick={() => setAddingAddress(true)} className="text-sm font-semibold text-brand-pink hover:underline">
+                <button type="button" onClick={() => setAddingAddress(true)} disabled={razorpayBusy || !!razorpayAttempt.current} className="text-sm font-semibold text-brand-pink hover:underline disabled:opacity-50">
                   + Add new
                 </button>
               )}
@@ -81,7 +146,7 @@ const Checkout = () => {
                 {addresses.map((address) => (
                   <label key={address.id}
                          className={`cursor-pointer rounded-2xl border p-4 text-sm transition ${addressId === address.id ? 'border-brand-purple bg-brand-purple/10' : 'border-line bg-raised hover:border-fg/20'}`}>
-                    <input type="radio" name="address" className="sr-only" checked={addressId === address.id}
+                    <input type="radio" name="address" className="sr-only" checked={addressId === address.id} disabled={razorpayBusy || !!razorpayAttempt.current}
                            onChange={() => setAddressId(address.id)} />
                     <p className="font-bold">{address.name}</p>
                     <p className="mt-1 text-muted">{address.street}, {address.city}, {address.state} {address.zipCode}</p>
@@ -98,11 +163,12 @@ const Checkout = () => {
             <div className="mt-4 grid gap-3 sm:grid-cols-2">
               {[
                 { value: 'CARD', title: 'Credit / Debit card', text: stripeEnabled ? 'Pay securely with Stripe' : 'Not configured for this store', disabled: !stripeEnabled },
+                ...(razorpayEnabled ? [{ value: 'RAZORPAY', title: 'Razorpay', text: 'Test payment' }] : []),
                 { value: 'COD', title: 'Cash on delivery', text: 'Pay when your order arrives' },
               ].map((option) => (
                 <label key={option.value}
                        className={`rounded-2xl border p-4 text-sm transition ${option.disabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'} ${paymentMethod === option.value ? 'border-brand-purple bg-brand-purple/10' : 'border-line bg-raised hover:border-fg/20'}`}>
-                  <input type="radio" name="payment" className="sr-only" disabled={option.disabled}
+                  <input type="radio" name="payment" className="sr-only" disabled={option.disabled || razorpayBusy || (!!razorpayAttempt.current && option.value !== 'RAZORPAY')}
                          checked={paymentMethod === option.value} onChange={() => setPaymentMethod(option.value)} />
                   <p className="font-bold">{option.title}</p>
                   <p className="mt-1 text-muted">{option.text}</p>
@@ -110,10 +176,20 @@ const Checkout = () => {
               ))}
             </div>
 
+            {!razorpayEnabled && (
+              <Link to="/razorpay-demo" className="mt-4 inline-block text-sm text-brand-pink hover:underline">
+                Try the Razorpay demo
+              </Link>
+            )}
             {!addressId && <p className="mt-4 text-sm text-amber-300">Choose a delivery address to continue.</p>}
 
             {addressId && paymentMethod === 'CARD' && (
               <PaymentPage userId={userInfo?.id} addressId={addressId} amount={total} />
+            )}
+            {addressId && paymentMethod === 'RAZORPAY' && (
+              <button type="button" onClick={payWithRazorpay} disabled={razorpayBusy} className="btn-primary mt-6 w-full sm:w-auto sm:px-10 disabled:opacity-50">
+                {retryVerification ? 'Retry payment verification' : `Pay with Razorpay · ${formatPrice(total)}`}
+              </button>
             )}
             {addressId && paymentMethod === 'COD' && (
               <button type="button" onClick={placeCodOrder} className="btn-primary mt-6 w-full sm:w-auto sm:px-10">

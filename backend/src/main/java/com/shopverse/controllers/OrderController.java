@@ -7,6 +7,7 @@ import com.shopverse.dto.OrderItemDetail;
 import com.shopverse.dto.OrderRequest;
 import com.shopverse.entities.Order;
 import com.shopverse.services.OrderService;
+import com.shopverse.services.RazorpayService;
 import com.shopverse.services.PaymentIntentService;
 import org.apache.coyote.BadRequestException;
 import org.apache.coyote.Response;
@@ -30,10 +31,26 @@ public class OrderController {
     @Autowired
     OrderService orderService;
 
+    @Autowired
+    RazorpayService razorpayService;
+
+    @GetMapping("/razorpay")
+    public Map<String, Boolean> razorpayAvailability() {
+        return Map.of("enabled", razorpayService.isEnabled());
+    }
+
+    @PostMapping("/{id}/razorpay")
+    public Map<String, String> confirmRazorpayPayment(@PathVariable UUID id,
+                                                     @RequestBody RazorpayConfirmation request, Principal principal) {
+        return orderService.confirmRazorpayPayment(id, request.paymentId(), request.signature(), principal);
+    }
+
+    public record RazorpayConfirmation(String paymentId, String signature) {}
+
 
 
     @PostMapping
-    public ResponseEntity<?> createOrder(@RequestBody OrderRequest orderRequest, Principal principal) throws Exception {
+    public ResponseEntity<?> createOrder(@RequestBody OrderRequest orderRequest, Principal principal) {
         OrderResponse orderResponse = orderService.createOrder(orderRequest,principal);
             //return new ResponseEntity<>(order, HttpStatus.CREATED);
 

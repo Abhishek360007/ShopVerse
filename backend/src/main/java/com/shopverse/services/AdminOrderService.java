@@ -69,6 +69,10 @@ public class AdminOrderService {
         Order order = orderRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Order not found"));
         OrderStatus current = order.getOrderStatus();
+        if ("RAZORPAY".equals(order.getPaymentMethod()) && newStatus != current && newStatus != OrderStatus.CANCELLED
+                && order.getPayment().getPaymentStatus() != PaymentStatus.COMPLETED) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Verify the Razorpay payment before processing this order.");
+        }
         if (!OrderStatusRules.canChange(current, newStatus)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "An order that is " + label(current) + " can't be changed to " + label(newStatus));

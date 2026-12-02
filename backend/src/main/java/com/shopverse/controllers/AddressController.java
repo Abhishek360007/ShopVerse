@@ -26,8 +26,8 @@ public class AddressController {
     }
 
     @DeleteMapping("/{id}")
-    public ResponseEntity<?> deleteAddress(@PathVariable UUID id){
-        addressService.deleteAddress(id);
+    public ResponseEntity<?> deleteAddress(@PathVariable UUID id, Principal principal){
+        addressService.deleteAddress(id, principal);
         return new ResponseEntity<>(HttpStatus.OK);
     }
 }

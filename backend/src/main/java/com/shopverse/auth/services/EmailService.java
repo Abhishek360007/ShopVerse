@@ -16,7 +16,7 @@ public class EmailService {
     @Value("${spring.mail.username}")
     private String sender;
 
-    public String sendMail(User user){
+    public void sendMail(User user){
         String subject = "Verify your email";
         String senderName = "ShopVerse";
         String mailContent = "Hello " + user.getUsername() + ",\n";
@@ -25,19 +25,12 @@ public class EmailService {
         mailContent +="\n";
         mailContent+= senderName;
 
-        try{
-            SimpleMailMessage mailMessage
-                    = new SimpleMailMessage();
-            mailMessage.setFrom(sender);
-            mailMessage.setTo(user.getEmail());
-            mailMessage.setText(mailContent);
-            mailMessage.setSubject(subject);
-            javaMailSender.send(mailMessage);
-        }
-        catch (Exception e){
-            return "Error while Sending Mail";
-        }
-        return "Email sent";
+        SimpleMailMessage mailMessage = new SimpleMailMessage();
+        mailMessage.setFrom(sender);
+        mailMessage.setTo(user.getEmail());
+        mailMessage.setText(mailContent);
+        mailMessage.setSubject(subject);
+        javaMailSender.send(mailMessage);
     }
 
 

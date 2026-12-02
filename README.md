@@ -73,9 +73,11 @@ ShopVerse/
 ### Option A: Docker (quickest)
 
 ```bash
-cp backend/.env.example backend/.env   # then fill in your keys
-docker compose up --build
+cp backend/.env.example backend/.env
+docker compose --env-file backend/.env up --build
 ```
+
+Before starting Compose, set `JWT_KEY` in `backend/.env` to a generated Base64 secret. Set `DB_PASSWORD` to the password you want PostgreSQL to use on its first start. Leave `EMAIL_VERIFICATION=false` for local sign-up without an SMTP account, or enable it after configuring Gmail.
 
 | Service  | URL                                           |
 | -------- | --------------------------------------------- |
@@ -84,6 +86,8 @@ docker compose up --build
 | Swagger  | http://localhost:8080/swagger-ui/index.html   |
 
 PostgreSQL runs inside Docker, so you don't need it installed locally.
+
+If ports 3000 or 8080 are already in use, set `SHOPVERSE_UI_PORT` or `SHOPVERSE_API_PORT` in `backend/.env` and use the corresponding port in your browser.
 
 ### Option B: Run locally
 
@@ -150,6 +154,16 @@ npm start
 ```
 
 The app opens at `http://localhost:3000`.
+
+### Razorpay test checkout
+
+Open `/razorpay-demo` on the storefront to try a simulated checkout without merchant credentials. The demo uses a sample cart and leaves store orders and stock alone.
+
+Set `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` in the backend environment (or in `backend/.env` for Compose), then restart the backend. Use a Razorpay test key ID beginning with `rzp_test_`. Keep the secret out of the frontend and Git. Enable automatic capture in your Razorpay test settings.
+
+Sign in, add a product to your cart, choose a delivery address, and select **Razorpay** at checkout. Use Razorpay's test payment details. ShopVerse confirms the order after verifying the checkout signature and checking that the matching INR payment was captured. Stripe and cash on delivery remain separate options.
+
+Verification runs in the browser's checkout flow. Keep the ShopVerse tab open until you see the order confirmation. If verification is temporarily unavailable, use **Retry payment verification** on the same page. This integration is for test payments.
 
 ## ☁️ Deploy (free): Neon + Render
 

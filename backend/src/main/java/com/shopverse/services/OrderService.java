@@ -2,6 +2,7 @@ package com.shopverse.services;
 
 import java.math.BigDecimal;
 import com.shopverse.dto.OrderItemRequest;
+import com.stripe.exception.StripeException;
 import com.stripe.model.PaymentIntent;
 import com.shopverse.auth.dto.OrderResponse;
 import com.shopverse.auth.entities.User;
@@ -45,14 +46,17 @@ public class OrderService {
     PaymentConfirmationService paymentConfirmationService;
 
 
-    /**
-     * Places an order. {@code rollbackFor = Exception.class}: creating the Stripe
-     * PaymentIntent can throw the checked {@code StripeException}, and by default a
-     * transaction commits on checked exceptions, which would keep an unpayable order and
-     * the stock it took. Now any failure undoes the order and its stock together.
-     */
-    @Transactional(rollbackFor = Exception.class)
-    public OrderResponse createOrder(OrderRequest orderRequest, Principal principal) throws Exception {
+    @Autowired
+    RazorpayService razorpayService;
+
+    @Transactional
+    public OrderResponse createOrder(OrderRequest orderRequest, Principal principal) {
+        String requestedMethod = orderRequest.getPaymentMethod();
+        String paymentMethod = "CARD".equals(requestedMethod) ? "CARD" : "COD";
+        if ("RAZORPAY".equals(requestedMethod)) {
+            razorpayService.requireEnabled();
+            paymentMethod = "RAZORPAY";
+        }
         User user = (User) userDetailsService.loadUserByUsername(principal.getName());
         if (orderRequest.getAddressId() == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Please add a delivery address");
@@ -68,6 +72,9 @@ public class OrderService {
         List<OrderItem> orderItems = new ArrayList<>();
         BigDecimal total = BigDecimal.ZERO;
         for (OrderItemRequest itemRequest : orderRequest.getOrderItemRequests()) {
+            if (itemRequest == null || itemRequest.getProductId() == null) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Each order item needs a product");
+            }
             Product product = productService.fetchProductById(itemRequest.getProductId());
             try {
                 total = total.add(OrderPricing.lineTotal(product, itemRequest.getProductVariantId(), itemRequest.getQuantity()));
@@ -94,7 +101,7 @@ public class OrderService {
                 .orderDate(new Date())
                 .discount(BigDecimal.ZERO)
                 .expectedDeliveryDate(delivery.getTime())
-                .paymentMethod("CARD".equals(orderRequest.getPaymentMethod()) ? "CARD" : "COD")
+                .paymentMethod(paymentMethod)
                 .orderStatus(OrderStatus.PENDING)
                 .build();
         order.changeStatus(OrderStatus.PENDING, "Order placed");
@@ -115,11 +122,45 @@ public class OrderService {
                 .orderId(savedOrder.getId())
                 .build();
         if(Objects.equals(savedOrder.getPaymentMethod(), "CARD")){
-            orderResponse.setCredentials(paymentIntentService.createPaymentIntent(order));
+            try {
+                orderResponse.setCredentials(paymentIntentService.createPaymentIntent(order));
+            } catch (StripeException e) {
+                throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
+                        "Could not start card payment. Please try again.", e);
+            }
+        } else if ("RAZORPAY".equals(savedOrder.getPaymentMethod())) {
+            orderResponse.setCredentials(razorpayService.createOrder(savedOrder));
         }
 
         return orderResponse;
 
+    }
+
+    @Transactional
+    public Map<String, String> confirmRazorpayPayment(UUID id, String paymentId, String signature, Principal principal) {
+        Order order = orderRepository.findByIdForUpdate(id)
+                .filter(candidate -> principal.getName().equals(candidate.getUser().getEmail()))
+                .filter(candidate -> "RAZORPAY".equals(candidate.getPaymentMethod()))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Razorpay order not found."));
+        Payment payment = order.getPayment();
+        if (order.getOrderStatus() == OrderStatus.CANCELLED) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This order was cancelled.");
+        }
+        razorpayService.verifySignature(order, paymentId, signature);
+        if (payment.getPaymentStatus() == PaymentStatus.COMPLETED) {
+            if (!Objects.equals(payment.getRazorpayPaymentId(), paymentId)) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "This order already has a payment.");
+            }
+        } else {
+            razorpayService.verifyCapturedPayment(order, paymentId);
+            payment.setRazorpayPaymentId(paymentId);
+            payment.setPaymentStatus(PaymentStatus.COMPLETED);
+            payment.setPaymentDate(new Date());
+            if (order.getOrderStatus() == OrderStatus.PENDING) {
+                order.changeStatus(OrderStatus.CONFIRMED, "Razorpay test payment received");
+            }
+        }
+        return Map.of("orderId", id.toString());
     }
 
     /**
@@ -197,10 +238,8 @@ public class OrderService {
         // Row lock: two cancels at once would otherwise both pass the status check
         // below and put the stock back twice.
         Order order = orderRepository.findByIdForUpdate(id)
+                .filter(candidate -> user.getId().equals(candidate.getUser().getId()))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Order not found"));
-        if (!order.getUser().getId().equals(user.getId())) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Order not found");
-        }
         if (!OrderStatusRules.customerCanCancel(order.getOrderStatus())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "This order has already shipped and can't be cancelled");
         }

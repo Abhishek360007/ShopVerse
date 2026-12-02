@@ -14,6 +14,7 @@ import Cart from "./pages/Cart/Cart";
 import Account from "./pages/Account/Account";
 import ProtectedRoute from "./components/ProtectedRoute/ProtectedRoute";
 import Checkout from "./pages/Checkout/Checkout";
+import RazorpayDemo from "./pages/Checkout/RazorpayDemo";
 import ConfirmPayment from "./pages/ConfirmPayment/ConfirmPayment";
 import OrderConfirmed from "./pages/OrderConfirmed/OrderConfirmed";
 import Profile from "./pages/Account/Profile";
@@ -76,6 +77,10 @@ export const router = createBrowserRouter([
           ]
          },
          {
+          path:'/razorpay-demo',
+          element:<RazorpayDemo />
+        },
+        {
           path:'/checkout',
           element:<ProtectedRoute><Checkout /></ProtectedRoute>
          },

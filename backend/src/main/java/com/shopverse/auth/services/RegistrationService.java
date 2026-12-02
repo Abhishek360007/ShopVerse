@@ -7,8 +7,12 @@ import com.shopverse.auth.helper.VerificationCodeGenerator;
 import com.shopverse.auth.repositories.UserDetailRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
+import org.springframework.mail.MailException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.server.ServerErrorException;
 
 @Service
@@ -30,6 +34,7 @@ public class RegistrationService {
     @Value("${app.auth.email-verification:true}")
     private boolean emailVerification;
 
+    @Transactional
     public RegistrationResponse createUser(RegistrationRequest request) {
 
         User existing = userDetailRepository.findByEmail(request.getEmail());
@@ -68,6 +73,9 @@ public class RegistrationService {
                     .build();
 
 
+        } catch (MailException e) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                    "Could not send the verification email. Please try again.", e);
         } catch (Exception e) {
             System.out.println(e.getMessage());
             throw new ServerErrorException(e.getMessage(),e.getCause());

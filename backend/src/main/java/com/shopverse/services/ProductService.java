@@ -20,5 +20,5 @@ public interface ProductService {
 
     Product updateProduct(ProductDto productDto, UUID id);
 
-    Product fetchProductById(UUID uuid) throws Exception;
+    Product fetchProductById(UUID uuid);
 }
